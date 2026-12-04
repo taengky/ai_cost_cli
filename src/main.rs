@@ -1,4 +1,3 @@
-// ฟังก์ชันที่ 1: รับชื่อโมเดล (&str) แล้วคืนค่า Tuple (ราคาปกติ, ราคา Cached) ต่อ 1,000 tokens
 fn get_model_rates(model_name: &str) -> (f64, f64) {
     match model_name {
         "claude-sonnet-4-6" => (0.003, 0.0015),
@@ -16,7 +15,6 @@ fn get_model_rates(model_name: &str) -> (f64, f64) {
     }
 }
 
-// ฟังก์ชันที่ 2: คำนวณค่าใช้จ่ายรวมทั้งหมด
 fn calculate_total_cost(
     standard_tokens: u32,
     cached_tokens: u32,
@@ -29,8 +27,23 @@ fn calculate_total_cost(
     standard_cost + cached_cost //return values
 }
 
-fn estimate_remainig_requests(budget: f64, cost_per_request: f64) -> u32 {
-    (budget / cost_per_request) as u32
+// ฟังก์ชันที่ 1: "ขอยืมไปอ่านเฉยๆ" ด้วย &String (Read-only Borrow)
+fn count_estimated_tokens(prompt: &str) -> u32 {
+    (prompt.len() as u32) / 4
+}
+
+// ฟังก์ชันที่ 2: "ขอยืมไปแก้ไขข้อมูล" ด้วย &mut String (Mutable Borrow)
+fn append_system_instruction(prompt: &mut String) {
+    prompt.push_str("\n[System: Answer concisely in Thai.]");
+}
+
+fn format_ai_log(model: &str, prompt: &str, cost: f64) -> String {
+    format!(
+        "[LOG] Model: {}\nPrompt Length: {}\nEstimated Cost: ${:.4}",
+        model,
+        prompt.len(),
+        cost
+    )
 }
 
 fn main() {
@@ -47,25 +60,23 @@ fn main() {
     let total_cost =
         calculate_total_cost(total_standard, cached_tokens, standard_rate, cached_rate);
 
-    let budget: f64 = 5.0;
-    let estimated_standard = estimate_remainig_requests(budget, standard_rate);
-    let estimated_cached = estimate_remainig_requests(budget, cached_rate);
+    // 1. สร้าง String ที่แก้ไขได้ (user_prompt เป็นเจ้าของข้อมูลนี้)
+    let mut user_prompt =
+        String::from("Explain how Rust ownership prevents memory leaks in AI pipelines.");
 
-    println!("=== AI Usage Report ===");
-    println!("Model: {}", model_name);
-    println!(
-        "Standard Tokens: {} | Cached Tokens: {}",
-        total_standard, cached_tokens
-    );
-    println!("Grand TotalCost: ${:.5}", total_cost); // {:.5} คือแสดงทศนิยม 5 ตำแหน่ง
+    // 2. ส่งให้ฟังก์ชันที่ 1 "ยืมไปอ่าน" (&user_prompt)
+    let tokens_before = count_estimated_tokens(&user_prompt);
+    println!("Original prompt: {}", user_prompt);
+    println!("Tokens before instructionns: {}", tokens_before);
 
-    println!("Standard Cost Estimated {}:", estimated_standard);
-    println!("Cached Cost Estimated {}:", estimated_cached);
+    // 3. ส่งให้ฟังก์ชันที่ 2 "ยืมไปเติมข้อความ" (&mut user_prompt)
+    append_system_instruction(&mut user_prompt);
 
-    // เงื่อนไข if / else ใน Rust ไม่ต้องใส่วงเล็บ () รอบเงื่อนไข
-    if total_cost > 0.01 {
-        println!("Alert: High cost request");
-    } else {
-        println!("Staus: Cost is within normal budget");
-    }
+    // 4. เรายังเป็นเจ้าของ user_prompt อยู่ จึงเรียกใช้ต่อได้สบาย!
+    let tokens_after = count_estimated_tokens(&user_prompt);
+    println!("\nUpdated Prompth: \n{}", user_prompt);
+    println!("Tokens after instructions: {}", tokens_after);
+
+    let log_messaage = format_ai_log(model_name, &user_prompt, total_cost);
+    println!("{}", log_messaage);
 }
