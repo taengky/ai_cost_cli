@@ -14,69 +14,66 @@ fn get_model_rates(model_name: &str) -> (f64, f64) {
         }
     }
 }
-
-fn calculate_total_cost(
-    standard_tokens: u32,
+// 1. สร้างพิมพ์เขียวข้อมูลสำหรับการใช้งาน AI 1 ครั้ง
+struct AiUsage {
+    model_name: String,
+    input_tokens: u32,
+    output_tokens: u32,
     cached_tokens: u32,
-    standard_rate: f64,
-    cached_rate: f64,
-) -> f64 {
-    let standard_cost = (standard_tokens as f64 / 1000.0) * standard_rate;
-    let cached_cost = (cached_tokens as f64 / 1000.0) * cached_rate;
-
-    standard_cost + cached_cost //return values
 }
 
-// ฟังก์ชันที่ 1: "ขอยืมไปอ่านเฉยๆ" ด้วย &String (Read-only Borrow)
-fn count_estimated_tokens(prompt: &str) -> u32 {
-    (prompt.len() as u32) / 4
-}
+impl AiUsage {
+    // Associated Function: ตัวช่วยสร้างข้อมูลใหม่ (Constructor)
+    fn new(model: &str, input: u32, output: u32, cached: u32) -> Self {
+        Self {
+            model_name: model.to_string(),
+            input_tokens: input,
+            output_tokens: output,
+            cached_tokens: cached,
+        }
+    }
 
-// ฟังก์ชันที่ 2: "ขอยืมไปแก้ไขข้อมูล" ด้วย &mut String (Mutable Borrow)
-fn append_system_instruction(prompt: &mut String) {
-    prompt.push_str("\n[System: Answer concisely in Thai.]");
-}
+    // Method (&self): ขอยืมข้อมูลตัวเองไปคำนวณราคารวม
+    fn calculate_cost(&self) -> f64 {
+        let (standard_rate, cached_rate) = get_model_rates(&self.model_name);
+        let standard_tokens = self.input_tokens + self.output_tokens;
 
-fn format_ai_log(model: &str, prompt: &str, cost: f64) -> String {
-    format!(
-        "[LOG] Model: {}\nPrompt Length: {}\nEstimated Cost: ${:.4}",
-        model,
-        prompt.len(),
-        cost
-    )
+        let standard_cost = (standard_tokens as f64 / 1000.0) * standard_rate;
+        let cached_cost = (self.cached_tokens as f64 / 1000.0) * cached_rate;
+        standard_cost + cached_cost
+    }
+
+    fn add_cached_tokens(&mut self, extra_tokens: u32) {
+        self.cached_tokens += extra_tokens;
+    }
+
+    fn remaining_budget(&self, budget: f64) -> u32 {
+        (budget / self.calculate_cost()) as u32
+    }
+
+    // Method (&self): พิมพ์รายงานสรุปผล
+    fn print_report(&self) {
+        println!("=== AI Usage Report ===");
+        println!("Model: {}", self.model_name);
+        println!(
+            "Token -> Input: {} | Output: {} | Cached: {}",
+            self.input_tokens, self.output_tokens, self.cached_tokens
+        );
+        println!("Total Cost: ${:.5}", self.calculate_cost());
+    }
 }
 
 fn main() {
-    // 1. กฎเหล็กข้อที่ 1: ตัวแปรใน Rust แก้ไขค่าไม่ได้ (Immutable) เสมอ
-    let model_name = "gemini-2.5-pro";
-    // 2. ถ้าอยากแก้ไขค่าได้ ต้องประกาศคำว่า `mut` (Mutable) กำกับไว้ชัดเจน
-    let input_tokens: u32 = 1500;
-    let out_tokens: u32 = 350;
-    let cached_tokens: u32 = 500;
+    // สังเกตว่าใน main() โค้ดสะอาดและอ่านง่ายขึ้นมาก!
+    let mut usage = AiUsage::new("gemini-2.5-pro", 1500, 350, 500);
 
-    // แกะค่าออกจาก Tuple (Destructuring)
-    let (standard_rate, cached_rate) = get_model_rates(model_name);
-    let total_standard = input_tokens + out_tokens;
-    let total_cost =
-        calculate_total_cost(total_standard, cached_tokens, standard_rate, cached_rate);
+    let usage2 = AiUsage::new("claude-sonnet-4-6", 3000, 800, 0);
 
-    // 1. สร้าง String ที่แก้ไขได้ (user_prompt เป็นเจ้าของข้อมูลนี้)
-    let mut user_prompt =
-        String::from("Explain how Rust ownership prevents memory leaks in AI pipelines.");
-
-    // 2. ส่งให้ฟังก์ชันที่ 1 "ยืมไปอ่าน" (&user_prompt)
-    let tokens_before = count_estimated_tokens(&user_prompt);
-    println!("Original prompt: {}", user_prompt);
-    println!("Tokens before instructionns: {}", tokens_before);
-
-    // 3. ส่งให้ฟังก์ชันที่ 2 "ยืมไปเติมข้อความ" (&mut user_prompt)
-    append_system_instruction(&mut user_prompt);
-
-    // 4. เรายังเป็นเจ้าของ user_prompt อยู่ จึงเรียกใช้ต่อได้สบาย!
-    let tokens_after = count_estimated_tokens(&user_prompt);
-    println!("\nUpdated Prompth: \n{}", user_prompt);
-    println!("Tokens after instructions: {}", tokens_after);
-
-    let log_messaage = format_ai_log(model_name, &user_prompt, total_cost);
-    println!("{}", log_messaage);
+    // ทดลองเพิ่ม cached tokens ผ่าน Method (&mut self)
+    usage.add_cached_tokens(250); // เพิ่มจำนวน cached tokens
+    let budget = usage.remaining_budget(5.0);
+    // เรียกพิมพ์รายงานผ่าน Method (&self)
+    usage.print_report();
+    println!("Remaining budget for $5.0: {} usages", budget);
+    usage2.print_report();
 }
