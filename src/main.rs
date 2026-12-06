@@ -14,6 +14,20 @@ enum AiModel {
 }
 
 impl AiModel {
+    // 1. เพิ่ม Parser แปลงชื่อโมเดล (&str) -> Result<AiModel, String>
+    fn from_name(input: &str) -> Result<Self, String> {
+        // ทำความสะอาดข้อความ: ตัดช่องว่างหัวท้าย และแปลงเป็นตัวพิมพ์เล็กทั้งหมด
+        match input.trim().to_lowercase().as_str() {
+            "claude-sonnet-4-6" => Ok(AiModel::ClaudeSonnet46),
+            "gpt-4.0" => Ok(AiModel::Gpt40),
+            "gpt-4.0-mini" => Ok(AiModel::Gpt40Mini),
+            "gemini-2.5-pro" => Ok(AiModel::Gemini25Pro),
+            "deepseek-r1" => Ok(AiModel::DeepSeekR1),
+            // หากไม่ตรงกับโมเดลที่กำหนดไว้ ให้คืนค่า Err พร้อมข้อความแจ้งเตือน
+            _ => Err(format!("Unsupport AI model: {}", input)),
+        }
+    }
+
     // คืนเรตราคา (standard_rate, cached_rate) ต่อ 1,000 tokens
     fn rates(&self) -> (f64, f64) {
         match self {
@@ -76,9 +90,14 @@ impl AiUsage {
     fn add_cached_tokens(&mut self, extra_tokens: u32) {
         self.cached_tokens += extra_tokens;
     }
-
-    fn remaining_budget(&self, budget: f64) -> u32 {
-        (budget / self.calculate_cost()) as u32
+    // 2. อัปเกรดให้คืนค่า Option<u32> เพื่อป้องกันหารศูนย์อย่างปลอดภัย
+    fn remaining_budget(&self, budget: f64) -> Option<u32> {
+        let cost = self.calculate_cost();
+        if cost == 0.0 {
+            None
+        } else {
+            Some((budget / cost) as u32)
+        }
     }
 
     // Method (&self): พิมพ์รายงานสรุปผล
@@ -93,32 +112,46 @@ impl AiUsage {
     }
 }
 
+fn process_request(model_input: &str, input: u32, output: u32) -> Result<f64, String> {
+    let model = AiModel::from_name(model_input)?;
+    let usage = AiUsage::new(model, input, output, 0);
+    Ok(usage.calculate_cost())
+}
+
 fn main() {
-    // สังเกตว่าใน main() โค้ดสะอาดและอ่านง่ายขึ้นมาก!
-    let mut usage = AiUsage::new(AiModel::Gemini25Pro, 1500, 350, 500);
+    // จำลองชื่อโมเดลที่รับเข้ามา (มีทั้งตัวพิมพ์ใหญ่ปน และชื่อโมเดลที่ไม่มีอยู่จริง)
+    let raw_input = [" Gemini-2.5-Pro ", "gpt-40", "deepseek-r1", "gpt-99-turbo"];
 
-    let usage2 = AiUsage::new(AiModel::ClaudeSonnet46, 3000, 800, 0);
+    for raw_name in raw_input {
+        // ใช้ match จัดการ Result<AiModel, String>
+        match AiModel::from_name(raw_name) {
+            Ok(model) => {
+                let mut usage = AiUsage::new(model, 1500, 350, 500);
+                usage.add_cached_tokens(250);
+                usage.print_report();
 
-    // ทดลองเพิ่ม cached tokens ผ่าน Method (&mut self)
-    usage.add_cached_tokens(250); // เพิ่มจำนวน cached tokens
+                // ใช้ match จัดการ Option<u32>
+                match usage.remaining_budget(5.0) {
+                    Some(count) => println!("Remaining budget for $5.0: {} usage\n", count),
+                    None => println!("Remaining budge: Unlimited( Zero cost request\n"),
+                }
+            }
+            Err(err_msg) => {
+                println!("Error: {}\n", err_msg);
+            }
+        }
+    }
 
-    // เรียกพิมพ์รายงานผ่าน Method (&self)
-    usage.print_report();
+    let custom_model = AiModel::Custom {
+        name: "Local Ollama".to_string(),
+        standard_rate: 0.0,
+        cached_rate: 0.0,
+    };
 
-    usage2.print_report();
+    let usage_custom = AiUsage::new(custom_model, 1500, 350, 500);
+    let _remaining_budget = usage_custom.remaining_budget(5.0);
 
-    let usage3 = AiUsage::new(
-        AiModel::Custom {
-            name: "llama-3.3-70b".to_string(),
-            standard_rate: 0.00059,
-            cached_rate: 0.00029,
-        },
-        2000,
-        600,
-        400,
-    );
-    usage3.print_report();
+    println!("{:?}", _remaining_budget);
 
-    let budget = usage.remaining_budget(5.0);
-    println!("Remaining budget for $5.0: {} usages", budget);
+    println!("Quick cost: {:?}", process_request("GPT-4o", 1000, 500));
 }
