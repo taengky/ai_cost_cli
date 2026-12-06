@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 // 1. สร้าง Enum กำหนดโมเดลที่รองรับ (ป้องกันการพิมพ์ชื่อโมเดลผิด)
 enum AiModel {
     ClaudeSonnet46,
@@ -86,72 +87,99 @@ impl AiUsage {
         let cached_cost = (self.cached_tokens as f64 / 1000.0) * cached_rate;
         standard_cost + cached_cost
     }
+}
 
-    fn add_cached_tokens(&mut self, extra_tokens: u32) {
-        self.cached_tokens += extra_tokens;
-    }
-    // 2. อัปเกรดให้คืนค่า Option<u32> เพื่อป้องกันหารศูนย์อย่างปลอดภัย
-    fn remaining_budget(&self, budget: f64) -> Option<u32> {
-        let cost = self.calculate_cost();
-        if cost == 0.0 {
-            None
-        } else {
-            Some((budget / cost) as u32)
+// 1. สร้างตัวจัดการประวัติการใช้งานทั้งหมดด้วย Vec<AiUsage>
+struct UsageTracker {
+    records: Vec<AiUsage>,
+}
+
+impl UsageTracker {
+    fn new() -> Self {
+        Self {
+            records: Vec::new(),
         }
     }
 
-    // Method (&self): พิมพ์รายงานสรุปผล
-    fn print_report(&self) {
-        println!("=== AI Usage Report ===");
-        println!("Model: {}", self.model.display_name());
-        println!(
-            "Token -> Input: {} | Output: {} | Cached: {}",
-            self.input_tokens, self.output_tokens, self.cached_tokens
-        );
-        println!("Total Cost: ${:.5}", self.calculate_cost());
+    // บันทึกประวัติใหม่เข้า Vector (&mut self)
+    fn add_record(&mut self, usage: AiUsage) {
+        self.records.push(usage);
     }
-}
 
-fn process_request(model_input: &str, input: u32, output: u32) -> Result<f64, String> {
-    let model = AiModel::from_name(model_input)?;
-    let usage = AiUsage::new(model, input, output, 0);
-    Ok(usage.calculate_cost())
+    // คำนวณยอดค่าใช้จ่ายรวมทุก Request
+    fn grand_total_cost(&self) -> f64 {
+        let mut total = 0.0;
+        for item in &self.records {
+            total += item.calculate_cost();
+        }
+        total
+    }
+
+    // สรุปค่าใช้จ่ายแยกตามรายโมเดลด้วย HashMap
+    fn print_summary_by_model(&self) {
+        let mut cost_by_model: HashMap<String, f64> = HashMap::new();
+
+        for item in &self.records {
+            let model_name = item.model.display_name().to_string();
+            let entry = cost_by_model.entry(model_name).or_insert(0.0);
+            *entry += item.calculate_cost();
+        }
+
+        println!("=== Cost Summary by Model ===");
+        for (model, cost) in &cost_by_model {
+            println!("- {:<18} : ${:.5}", model, cost);
+        }
+        println!("-----------------");
+        println!("Total Requests    : {}", self.records.len());
+        println!("Grand Total Cost. : ${:.5}", self.grand_total_cost());
+    }
+
+    fn most_expensive_request(&self) -> Option<&AiUsage> {
+        if self.records.is_empty() {
+            return None;
+        }
+        let mut max_item = &self.records[0];
+        for item in &self.records {
+            if item.calculate_cost() > max_item.calculate_cost() {
+                max_item = item;
+            }
+        }
+
+        Some(max_item)
+    }
 }
 
 fn main() {
-    // จำลองชื่อโมเดลที่รับเข้ามา (มีทั้งตัวพิมพ์ใหญ่ปน และชื่อโมเดลที่ไม่มีอยู่จริง)
-    let raw_input = [" Gemini-2.5-Pro ", "gpt-40", "deepseek-r1", "gpt-99-turbo"];
+    let mut tracker = UsageTracker::new();
 
-    for raw_name in raw_input {
-        // ใช้ match จัดการ Result<AiModel, String>
-        match AiModel::from_name(raw_name) {
+    // จำลองการบันทึกประวัติการใช้งานหลายรายการ
+    let sample_logs = [
+        ("gemini-2.5-pro", 1500, 350, 500),
+        ("claude-sonnet-4-6", 3000, 800, 0),
+        ("gemini-2.5-pro", 2200, 600, 1000),
+        ("deepseek-r1", 4000, 1200, 500),
+        ("Invalid-model", 100, 50, 0),
+    ];
+
+    for (raw_model, input, output, cached) in sample_logs {
+        match AiModel::from_name(raw_model) {
             Ok(model) => {
-                let mut usage = AiUsage::new(model, 1500, 350, 500);
-                usage.add_cached_tokens(250);
-                usage.print_report();
-
-                // ใช้ match จัดการ Option<u32>
-                match usage.remaining_budget(5.0) {
-                    Some(count) => println!("Remaining budget for $5.0: {} usage\n", count),
-                    None => println!("Remaining budge: Unlimited( Zero cost request\n"),
-                }
+                tracker.add_record(AiUsage::new(model, input, output, cached));
             }
-            Err(err_msg) => {
-                println!("Error: {}\n", err_msg);
+            Err(err) => {
+                println!("Skipping invalid log: {}", err)
             }
         }
     }
+    println!();
+    tracker.print_summary_by_model();
 
-    let custom_model = AiModel::Custom {
-        name: "Local Ollama".to_string(),
-        standard_rate: 0.0,
-        cached_rate: 0.0,
-    };
-
-    let usage_custom = AiUsage::new(custom_model, 1500, 350, 500);
-    let _remaining_budget = usage_custom.remaining_budget(5.0);
-
-    println!("{:?}", _remaining_budget);
-
-    println!("Quick cost: {:?}", process_request("GPT-4o", 1000, 500));
+    match tracker.most_expensive_request() {
+        Some(usage) => println!(
+            "The most expensive request is : {} ${:.5}",
+            usage.model.display_name(),
+            usage.calculate_cost()
+        ),
+        None => println!("None"),
+    }
 }
