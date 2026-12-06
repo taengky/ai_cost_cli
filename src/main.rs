@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt;
 // 1. สร้าง Enum กำหนดโมเดลที่รองรับ (ป้องกันการพิมพ์ชื่อโมเดลผิด)
 enum AiModel {
     ClaudeSonnet46,
@@ -45,21 +46,33 @@ impl AiModel {
             } => (*standard_rate, *cached_rate),
         }
     }
+}
 
-    // คืนชื่อโมเดลสำหรับแสดงผลในรายงาน
-    fn display_name(&self) -> &str {
-        match self {
+// 1. Implement Standard Trait `Display` ให้ AiModel
+// ทำให้ใช้ `{}` ใน println! ได้โดยตรง ไม่ต้องเรียก .display_name() แล้ว!
+impl fmt::Display for AiModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
             AiModel::ClaudeSonnet46 => "claude-sonnet-4-6",
-            AiModel::Gpt40 => "gpt-4.0",
-            AiModel::Gpt40Mini => "gpt-4.0-mini",
+            AiModel::Gpt40 => "gpt-40",
+            AiModel::Gpt40Mini => "gpt-40-mini",
             AiModel::Gemini25Pro => "gemini-2.5-pro",
             AiModel::DeepSeekR1 => "deepseek-r1",
-            AiModel::Custom { name, .. } => name, // Deref Coercion แปลง &String เป็น &str ให้อัตโนมัติ
-        }
+            AiModel::Custom { name, .. } => name,
+        };
+        write!(f, "{}", name)
     }
 }
 
-//สร้างพิมพ์เขียวข้อมูลสำหรับการใช้งาน AI 1 ครั้ง
+// 2. สร้าง Custom Trait กำหนดมาตรฐานการคำนวณค่าใช้จ่าย
+trait CostCalculable {
+    fn calculate_cost(&self) -> f64;
+
+    // Default Method: ทุก Struct ที่ใช้ Trait นี้จะได้เมธอดแปลงเป็นเงินบาทไปใช้ฟรีๆ!
+    fn cost_in_thb(&self, exchange_rate: f64) -> f64 {
+        self.calculate_cost() * exchange_rate
+    }
+}
 struct AiUsage {
     model: AiModel,
     input_tokens: u32,
@@ -77,19 +90,32 @@ impl AiUsage {
             cached_tokens: cached,
         }
     }
-
-    // Method (&self): ขอยืมข้อมูลตัวเองไปคำนวณราคารวม
+}
+// 3. นำ Trait `CostCalculable` มาติดตั้งให้ `AiUsage`
+impl CostCalculable for AiUsage {
     fn calculate_cost(&self) -> f64 {
         let (standard_rate, cached_rate) = self.model.rates();
         let standard_tokens = self.input_tokens + self.output_tokens;
 
         let standard_cost = (standard_tokens as f64 / 1000.0) * standard_rate;
         let cached_cost = (self.cached_tokens as f64 / 1000.0) * cached_rate;
+
         standard_cost + cached_cost
     }
 }
 
-// 1. สร้างตัวจัดการประวัติการใช้งานทั้งหมดด้วย Vec<AiUsage>
+struct VectorDbUsage {
+    index_name: String,
+    storage_gb: f64,
+    price_per_gb: f64,
+}
+
+impl CostCalculable for VectorDbUsage {
+    fn calculate_cost(&self) -> f64 {
+        self.storage_gb * self.price_per_gb
+    }
+}
+
 struct UsageTracker {
     records: Vec<AiUsage>,
 }
@@ -101,12 +127,10 @@ impl UsageTracker {
         }
     }
 
-    // บันทึกประวัติใหม่เข้า Vector (&mut self)
     fn add_record(&mut self, usage: AiUsage) {
         self.records.push(usage);
     }
 
-    // คำนวณยอดค่าใช้จ่ายรวมทุก Request
     fn grand_total_cost(&self) -> f64 {
         let mut total = 0.0;
         for item in &self.records {
@@ -115,12 +139,12 @@ impl UsageTracker {
         total
     }
 
-    // สรุปค่าใช้จ่ายแยกตามรายโมเดลด้วย HashMap
     fn print_summary_by_model(&self) {
         let mut cost_by_model: HashMap<String, f64> = HashMap::new();
 
         for item in &self.records {
-            let model_name = item.model.display_name().to_string();
+            // ใช้ .to_string() ได้ทันทีเพราะ AiModel มี Trait `Display` แล้ว!
+            let model_name = item.model.to_string();
             let entry = cost_by_model.entry(model_name).or_insert(0.0);
             *entry += item.calculate_cost();
         }
@@ -158,28 +182,35 @@ fn main() {
         ("claude-sonnet-4-6", 3000, 800, 0),
         ("gemini-2.5-pro", 2200, 600, 1000),
         ("deepseek-r1", 4000, 1200, 500),
-        ("Invalid-model", 100, 50, 0),
     ];
 
     for (raw_model, input, output, cached) in sample_logs {
-        match AiModel::from_name(raw_model) {
-            Ok(model) => {
-                tracker.add_record(AiUsage::new(model, input, output, cached));
-            }
-            Err(err) => {
-                println!("Skipping invalid log: {}", err)
-            }
+        if let Ok(model) = AiModel::from_name(raw_model) {
+            tracker.add_record(AiUsage::new(model, input, output, cached));
         }
     }
-    println!();
+
     tracker.print_summary_by_model();
 
-    match tracker.most_expensive_request() {
-        Some(usage) => println!(
-            "The most expensive request is : {} ${:.5}",
-            usage.model.display_name(),
-            usage.calculate_cost()
-        ),
-        None => println!("None"),
+    if let Some(usage) = tracker.most_expensive_request() {
+        println!(
+            "Most expensive : {} (${:.5} | ฿{:.2})",
+            usage.model,
+            usage.calculate_cost(),
+            usage.cost_in_thb(34.5)
+        )
     }
+
+    let db_usage = VectorDbUsage {
+        index_name: "docs-pround".to_string(),
+        storage_gb: 2.5,
+        price_per_gb: 0.25,
+    };
+
+    println!(
+        "Vector DB [{}] : ${:.5} | ฿{:.2}",
+        db_usage.index_name,
+        db_usage.calculate_cost(),
+        db_usage.cost_in_thb(34.5)
+    )
 }
