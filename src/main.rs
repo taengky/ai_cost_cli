@@ -172,6 +172,22 @@ impl UsageTracker {
         Some(max_item)
     }
 }
+fn print_receipt(label: &str, item: &impl CostCalculable) {
+    println!(
+        "Receipt - {} ${:.5} | ฿{:.2}",
+        label,
+        item.calculate_cost(),
+        item.cost_in_thb(34.5)
+    );
+}
+
+fn sum_all_costs<T: CostCalculable>(items: &[T]) -> f64 {
+    let mut total = 0.0;
+    for item in items {
+        total += item.calculate_cost();
+    }
+    total
+}
 
 fn main() {
     let mut tracker = UsageTracker::new();
@@ -202,15 +218,25 @@ fn main() {
     }
 
     let db_usage = VectorDbUsage {
-        index_name: "docs-pround".to_string(),
+        index_name: "docs-prod".to_string(),
         storage_gb: 2.5,
         price_per_gb: 0.25,
     };
 
-    println!(
-        "Vector DB [{}] : ${:.5} | ฿{:.2}",
-        db_usage.index_name,
-        db_usage.calculate_cost(),
-        db_usage.cost_in_thb(34.5)
-    )
+    print_receipt("Vector DB", &db_usage);
+
+    let db_list = vec![
+        VectorDbUsage {
+            index_name: "docs-prod".to_string(),
+            storage_gb: 2.5,
+            price_per_gb: 0.25,
+        },
+        VectorDbUsage {
+            index_name: "images-prod".to_string(),
+            storage_gb: 10.0,
+            price_per_gb: 0.25,
+        },
+    ];
+    let total_db_cost = sum_all_costs(&db_list);
+    println!("Total db Cost: {:.5}", total_db_cost);
 }
