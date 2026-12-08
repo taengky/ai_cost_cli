@@ -1,5 +1,7 @@
-use crate::models::{AiUsage, CostCalculable};
+use crate::models::{AiModel, AiUsage, CostCalculable};
 use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 pub struct UsageTracker {
     records: Vec<AiUsage>,
 }
@@ -54,6 +56,42 @@ impl UsageTracker {
         }
 
         Some(max_item)
+    }
+
+    pub fn load_from_file(&mut self, filesname: &str) {
+        // 1. อ่านไฟล์ทั้งหมด (ถ้ายังไม่มีไฟล์ ก็แค่ข้ามไป ไม่ต้อง Error)
+        if let Ok(content) = fs::read_to_string(filesname) {
+            // 2. วนลูปทีละบรรทัดจาก content
+            for line in content.lines() {
+                // 3. หั่นข้อความแต่ละบรรทัดด้วยลูกน้ำ ',' แล้วเก็บลง Vec<&str>
+                let parts: Vec<&str> = line.split(',').collect();
+                // 4. เช็กว่ามีครบ 4 ช่องไหม (model, input, output, cached)
+                if parts.len() == 4 {
+                    if let (Ok(models), Ok(input), Ok(output), Ok(cached)) = (
+                        AiModel::from_name(&parts[0]),
+                        parts[1].trim().parse::<u32>(),
+                        parts[2].trim().parse::<u32>(),
+                        parts[3].trim().parse::<u32>(),
+                    ) {
+                        let usage = AiUsage::new(models, input, output, cached);
+                        self.add_record(usage);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn append_to_file(&self, filesname: &str, usage: &AiUsage) -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(filesname)?;
+        writeln!(
+            file,
+            "{}, {}, {}, {}",
+            usage.model, usage.input_tokens, usage.output_tokens, usage.cached_tokens
+        )?;
+        Ok(())
     }
 }
 pub fn print_receipt(label: &str, item: &impl CostCalculable) {

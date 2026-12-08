@@ -1,23 +1,35 @@
 mod models;
 mod tracker;
 use models::{AiModel, AiUsage, CostCalculable, VectorDbUsage};
+use std::env;
 use tracker::{UsageTracker, print_receipt, sum_all_costs};
 
 fn main() {
+    let args: Vec<String> = env::args().collect();
+
     let mut tracker = UsageTracker::new();
+    tracker.load_from_file("usage_log.txt");
 
-    // จำลองการบันทึกประวัติการใช้งานหลายรายการ
-    let sample_logs = [
-        ("gemini-2.5-pro", 1500, 350, 500),
-        ("claude-sonnet-4-6", 3000, 800, 0),
-        ("gemini-2.5-pro", 2200, 600, 1000),
-        ("deepseek-r1", 4000, 1200, 500),
-    ];
+    if args.len() < 5 {
+        println!("Usage: cargo run -- <model> <input_tokens> <out_tokens> <cached_tokens>");
+        println!("Example: cargo run -- gemini-2.5-pro 1500 350 500");
+        return;
+    }
 
-    for (raw_model, input, output, cached) in sample_logs {
-        if let Ok(model) = AiModel::from_name(raw_model) {
-            tracker.add_record(AiUsage::new(model, input, output, cached));
+    if let (Ok(model), Ok(input), Ok(output), Ok(cached)) = (
+        AiModel::from_name(&args[1]),
+        args[2].parse::<u32>(),
+        args[3].parse::<u32>(),
+        args[4].parse::<u32>(),
+    ) {
+        let new_usage = AiUsage::new(model, input, output, cached);
+        if let Err(e) = tracker.append_to_file("usage_log.txt", &new_usage) {
+            eprintln!("Save error: {}", e);
         }
+        tracker.add_record(new_usage);
+        tracker.print_summary_by_model();
+    } else {
+        println!("Error: Invalid model name or token numbers");
     }
 
     tracker.print_summary_by_model();

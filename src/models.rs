@@ -73,9 +73,9 @@ pub trait CostCalculable {
 }
 pub struct AiUsage {
     pub model: AiModel,
-    input_tokens: u32,
-    output_tokens: u32,
-    cached_tokens: u32,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+    pub cached_tokens: u32,
 }
 
 impl AiUsage {
