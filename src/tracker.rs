@@ -110,3 +110,28 @@ pub fn sum_all_costs<T: CostCalculable>(items: &[T]) -> f64 {
     }
     total
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::models::{AiModel, AiUsage};
+
+    #[test]
+
+    fn test_tracker_summary_and_most_expensive() {
+        let mut tracker = UsageTracker::new();
+        let cheap_usage = AiUsage::new(AiModel::Gpt40Mini, 1000, 1000, 0);
+        let expensive_usage = AiUsage::new(AiModel::ClaudeSonnet46, 5000, 2000, 0);
+
+        tracker.add_record(cheap_usage);
+        tracker.add_record(expensive_usage);
+
+        assert!(tracker.grand_total_cost() > 0.0);
+
+        if let Some(top) = tracker.most_expensive_request() {
+            assert_eq!(top.model, AiModel::ClaudeSonnet46)
+        } else {
+            panic!("Expected a record in tracker, got None")
+        }
+    }
+}

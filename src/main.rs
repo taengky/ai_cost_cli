@@ -66,3 +66,39 @@ fn main() {
     let total_db_cost = sum_all_costs(&db_list);
     println!("Total db Cost: {:.5}", total_db_cost);
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    #[test]
+    fn test_gemini_cost_acalculation() {
+        let usage = AiUsage::new(AiModel::Gemini25Pro, 1000, 1000, 0);
+        let cost = usage.calculate_cost();
+        assert!((cost - 0.0025).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_parse_model_name() {
+        let valid_input = "claude-sonnet-4-6";
+        let invalid_input = "unknown-gpt-99";
+
+        let res_ok = AiModel::from_name(valid_input);
+        let res_err = AiModel::from_name(invalid_input);
+
+        assert_eq!(res_ok, Ok(AiModel::ClaudeSonnet46));
+        assert!(res_err.is_err());
+    }
+
+    #[test]
+    fn test_vector_db_cost() {
+        let db_usage = VectorDbUsage {
+            index_name: "docs".to_string(),
+            storage_gb: 10.0,
+            price_per_gb: 0.25,
+        };
+
+        let cost = db_usage.calculate_cost();
+
+        assert!((cost - 2.5).abs() < 1e-6)
+    }
+}
